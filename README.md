@@ -119,6 +119,7 @@ Section names beginning with `_` are reserved; all others become track labels.
 | Key | Example | Description |
 |-----|---------|-------------|
 | `highlight` | `18558000-18567000` | Grey shaded column across all tracks (region coordinates) |
+| `highlight_color` | `#f2f2f2` | Optional colour of the highlight column (default `#e8e8e8`) |
 | `scalebar` | `5000` | Scale bar length in base pairs |
 | `title` | `My locus` | Optional figure title drawn above the coordinate axis |
 

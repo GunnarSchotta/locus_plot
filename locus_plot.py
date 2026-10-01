@@ -27,6 +27,7 @@ Track types (set with  type = ...):
 
 Global options in a [_global] section:
     highlight  = 18558000-18567000   # grey shaded column (region coords)
+    highlight_color = #f2f2f2        # optional, default #e8e8e8
     scalebar   = 5000                # scale bar length in bp (drawn top-right)
     title      =                     # optional figure title
 
@@ -571,7 +572,7 @@ def apply_common_style(ax, start, end):
     ax.spines[["top", "right", "bottom", "left"]].set_visible(False)
 
 
-def add_highlight(axes_list, start, end, region_str):
+def add_highlight(axes_list, start, end, region_str, color=HIGHLIGHT_COLOR):
     if not region_str:
         return
     try:
@@ -580,7 +581,7 @@ def add_highlight(axes_list, start, end, region_str):
     except Exception:
         return
     for ax in axes_list:
-        ax.axvspan(hs, he, color=HIGHLIGHT_COLOR, zorder=0, lw=0)
+        ax.axvspan(hs, he, color=color, zorder=0, lw=0)
 
 
 def add_scalebar(ax, start, end, bar_bp, position="bottom"):
@@ -740,7 +741,8 @@ def main():
                 clip_on=False)
 
     # Highlight column across all tracks
-    add_highlight(list(axes), start, end, glb.get("highlight", ""))
+    add_highlight(list(axes), start, end, glb.get("highlight", ""),
+                  glb.get("highlight_color", HIGHLIGHT_COLOR))
 
     # Title goes on the coord axis at the top
     if glb.get("title"):
