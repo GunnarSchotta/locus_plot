@@ -20,7 +20,7 @@ output is a single vector (PDF/SVG) or raster (PNG) file, with no interactive GU
   letters (e.g. model contribution/importance scores), falling back to a plain
   signal view when zoomed out too far for individual bases to be legible
 - **Group labels** — bracket multiple tracks under a shared left-margin label
-- **Highlight column** — grey shaded region spanning all tracks
+- **Highlight column** — one or several grey shaded regions spanning all tracks
 - **Scale bar** — automatic kb/Mb label
 - **Coordinate axis** — auto-scaled ticks at top
 - **Font-embedding** — PDF/SVG output uses Type 42 fonts for clean journal submission
@@ -118,7 +118,7 @@ Section names beginning with `_` are reserved; all others become track labels.
 
 | Key | Example | Description |
 |-----|---------|-------------|
-| `highlight` | `18558000-18567000` | Grey shaded column across all tracks (region coordinates) |
+| `highlight` | `18558000-18567000` | Grey shaded column across all tracks (region coordinates). Several ranges: separate with `;` or spaces (`100000-101000; 250000-252000`); a comma-joined list (`100000-101000,250000-252000`) also works. Commas inside one range are thousands separators (`18,558,000-18,567,000`) |
 | `highlight_color` | `#f2f2f2` | Optional colour of the highlight column (default `#e8e8e8`) |
 | `scalebar` | `5000` | Scale bar length in base pairs |
 | `title` | `My locus` | Optional figure title drawn above the coordinate axis |

@@ -26,7 +26,7 @@ Track types (set with  type = ...):
                individual bases to be legible
 
 Global options in a [_global] section:
-    highlight  = 18558000-18567000   # grey shaded column (region coords)
+    highlight  = 18558000-18567000   # grey shaded column (region coords); several ranges: 100-200; 300-400
     highlight_color = #f2f2f2        # optional, default #e8e8e8
     scalebar   = 5000                # scale bar length in bp (drawn top-right)
     title      =                     # optional figure title
@@ -54,6 +54,7 @@ Track options (all optional except file and type):
 
 import argparse
 import configparser
+import re
 import sys
 import numpy as np
 import matplotlib
@@ -572,16 +573,36 @@ def apply_common_style(ax, start, end):
     ax.spines[["top", "right", "bottom", "left"]].set_visible(False)
 
 
+def parse_highlights(region_str):
+    """Parse the ``highlight`` option into a list of (start, end) tuples.
+
+    One range, or several separated by ``;`` or whitespace (unambiguous):
+        18558000-18567000
+        100000-101000; 250000-252000
+    A comma-joined list of ranges is also accepted when it is unambiguous
+    (more than one ``-``): ``100000-101000,250000-252000``. A single range may
+    still use commas as thousands separators (``18,558,000-18,567,000``); to
+    combine several ranges that use thousands separators, separate them with ``;``.
+    Malformed ranges are skipped.
+    """
+    ranges = []
+    for token in re.split(r"[;\s]+", (region_str or "").strip()):
+        if not token:
+            continue
+        parts = re.split(r"(?<=\d),(?=\d+-\d)", token) if token.count("-") > 1 else [token]
+        for part in parts:
+            try:
+                a, b = part.replace(",", "").split("-")
+                ranges.append((int(a), int(b)))
+            except ValueError:
+                continue
+    return ranges
+
+
 def add_highlight(axes_list, start, end, region_str, color=HIGHLIGHT_COLOR):
-    if not region_str:
-        return
-    try:
-        a, b = region_str.replace(",", "").split("-")
-        hs, he = int(a), int(b)
-    except Exception:
-        return
-    for ax in axes_list:
-        ax.axvspan(hs, he, color=color, zorder=0, lw=0)
+    for hs, he in parse_highlights(region_str):
+        for ax in axes_list:
+            ax.axvspan(hs, he, color=color, zorder=0, lw=0)
 
 
 def add_scalebar(ax, start, end, bar_bp, position="bottom"):
