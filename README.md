@@ -19,10 +19,12 @@ output is a single vector (PDF/SVG) or raster (PNG) file, with no interactive GU
 - **Dynseq tracks** — per-base score BigWig rendered as scaled, colored ACGT
   letters (e.g. model contribution/importance scores), falling back to a plain
   signal view when zoomed out too far for individual bases to be legible
-- **Group labels** — bracket multiple tracks under a shared left-margin label
+- **Group labels** — bracket each run of consecutive tracks with the same `group` under a shared label, placed left of the
+  track labels (rotated when it fits the bracket, horizontal otherwise; a warning is printed if it is clipped)
 - **Highlight column** — one or several grey shaded regions spanning all tracks
 - **Scale bar** — automatic kb/Mb label
-- **Coordinate axis** — auto-scaled ticks at top
+- **Coordinate axis** — auto-scaled ticks at top; Mb labels carry as many decimals as the tick interval needs (`121.835 Mb`
+  at a 5 kb interval), and ticks thin out when their labels would overlap at the chosen `--width`
 - **Font-embedding** — PDF/SVG output uses Type 42 fonts for clean journal submission
 
 ---

@@ -36,8 +36,8 @@ Track options (all optional except file and type):
     type        = bigwig | bed | genes | ticks
     color       = #2166ac            # single color
     height      = 1.5                # relative track height (default 1)
-    group       = H3K9me3            # group label shown further left, spanning
-                                     # all consecutive tracks with the same group
+    group       = H3K9me3            # group label with a bracket, left of the track
+                                     # labels, spanning consecutive tracks with the same group
     label       = ES                 # individual track label (default = section name)
     ylim        = -1,5               # BigWig y-axis limits; omit for auto
     color_col   = 13                 # 1-based BED column for per-feature colors
@@ -61,6 +61,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
+from matplotlib.lines import Line2D
 from matplotlib.textpath import TextPath
 from matplotlib.font_manager import FontProperties
 from matplotlib.transforms import Bbox, Affine2D
@@ -356,10 +357,11 @@ def draw_bed(ax, track, chrom, start, end):
                             arrowprops=dict(arrowstyle="-|>", color="white",
                                             lw=LW("hair"), mutation_scale=AS("strand")), zorder=3)
 
-        # Feature name
+        # Feature name (empty or "." = no name: drawn without a label, so it
+        # is never merged into a neighbour's label as "a//b")
         if show_names and name_col is not None and len(cols) > name_col:
-            name = cols[name_col]
-            if (fe - fs) > 0.005 * span:
+            name = cols[name_col].strip()
+            if name and name != "." and (fe - fs) > 0.005 * span:
                 label_items.append((name, (fs, fe)))
 
     for name, (name_s, name_e) in _merge_overlapping_labels(label_items, span, FS("tiny")):
@@ -369,15 +371,25 @@ def draw_bed(ax, track, chrom, start, end):
 
 
 _GENE_LABEL_FONT = FontProperties(family="sans-serif", style="italic")
+_TICK_FONT = FontProperties(family=["sans-serif"])  # a list: a lone string is parsed as a fontconfig pattern
+_GROUP_FONT = FontProperties(family="sans-serif", weight="bold")
 
 
-def _label_width_bp(text, fontsize_pt, bp_per_inch):
-    """Rendered width of a gene-name label, in bp at the current --width/zoom,
-    via TextPath's exact font metrics (coordinates in points at the given
-    size) -- no canvas draw needed, so this can run before layout/subplots_adjust."""
+def _text_width_pt(text, fontsize_pt, prop):
+    """Rendered width of a text, in points, via TextPath's font metrics."""
     if not text:
         return 0.0
-    width_pt = TextPath((0, 0), text, size=fontsize_pt, prop=_GENE_LABEL_FONT).get_extents().width
+    return TextPath((0, 0), text, size=fontsize_pt, prop=prop).get_extents().width
+
+
+def _label_width_bp(text, fontsize_pt, bp_per_inch, prop=_GENE_LABEL_FONT):
+    """Rendered width of a label (gene name by default), in bp at the current
+    --width/zoom, via TextPath's exact font metrics (coordinates in points at
+    the given size) -- no canvas draw needed, so this can run before
+    layout/subplots_adjust."""
+    if not text:
+        return 0.0
+    width_pt = _text_width_pt(text, fontsize_pt, prop)
     return (width_pt / 72.0) * bp_per_inch
 
 
@@ -623,20 +635,46 @@ def add_scalebar(ax, start, end, bar_bp, position="bottom"):
             ha="center", va="bottom", fontsize=FS("label"), color="black")
 
 
+TICK_INTERVALS = [5e6, 2e6, 1e6, 5e5, 2e5, 1e5, 5e4, 2e4, 1e4, 5e3, 2e3, 1e3]
+
+
+def _coord_ticks(start, end, interval):
+    """Tick positions and labels for one tick interval. Mb labels carry as many
+    decimals as the interval needs, so neighbouring ticks never share a label
+    (at least 2, the historical format: a 5 kb interval gives "121.835 Mb")."""
+    ticks = np.arange(int(np.ceil(start / interval)) * interval, end + 1, interval)
+    mb_dec = max(2, int(np.ceil(-np.log10(interval / 1e6) - 1e-9)))
+    labels = [f"{t/1e6:.{mb_dec}f} Mb" if t >= 1e6 else f"{int(t/1e3)} kb" for t in ticks]
+    return ticks, labels
+
+
 def add_coord_axis(ax, chrom, start, end, position="bottom"):
     ax.set_xlim(start, end)
     ax.set_ylim(0, 1)
     ax.set_yticks([])
     span = end - start
-    for interval in [5e6, 2e6, 1e6, 5e5, 2e5, 1e5, 5e4, 2e4, 1e4, 5e3, 2e3, 1e3]:
+    k = len(TICK_INTERVALS) - 1
+    for k, interval in enumerate(TICK_INTERVALS):
         if span / interval >= 3:
             break
-    ticks = np.arange(int(np.ceil(start / interval)) * interval,
-                      end + 1, interval)
+    # Coarsen the interval while neighbouring labels would overlap at this
+    # --width (narrow figures, long Mb labels), as long as >= 2 ticks remain.
+    fs_tick = FS("small")
+    ax_width_in = _SCALE * REF_WIDTH * (AXES_RIGHT - AXES_LEFT)
+    bp_per_inch = span / ax_width_in if ax_width_in > 0 else 0.0
+    pad_bp = (6.0 / 72.0) * bp_per_inch
+    ticks, labels = _coord_ticks(start, end, TICK_INTERVALS[k])
+    while k > 0:
+        widest = max((_label_width_bp(l, fs_tick, bp_per_inch, _TICK_FONT) for l in labels), default=0.0)
+        if widest + pad_bp <= TICK_INTERVALS[k]:
+            break
+        coarser, coarser_labels = _coord_ticks(start, end, TICK_INTERVALS[k - 1])
+        if len(coarser) < 2:
+            break
+        k -= 1
+        ticks, labels = coarser, coarser_labels
     ax.set_xticks(ticks)
-    ax.set_xticklabels(
-        [f"{t/1e6:.2f} Mb" if t >= 1e6 else f"{int(t/1e3)} kb" for t in ticks],
-        fontsize=FS("small"))
+    ax.set_xticklabels(labels, fontsize=fs_tick)
     ax.xaxis.set_tick_params(length=max(3 * _SCALE, 2), width=LW("thin"))
     if position == "top":
         ax.xaxis.tick_top()
@@ -649,28 +687,51 @@ def add_coord_axis(ax, chrom, start, end, position="bottom"):
     ax.set_xlabel(chrom, fontsize=FS("title"), fontweight="bold", labelpad=2)
 
 
-def add_group_labels(fig, axes, tracks, left_x=0.01):
-    """Draw group labels in figure-space, spanning all tracks in each group."""
-    # Flush layout so ax.get_position() is accurate
-    fig.canvas.draw()
-    groups = {}
-    for ax, t in zip(axes, tracks):
-        g = t.get("group", "")
-        if not g:
-            continue
-        if g not in groups:
-            groups[g] = []
-        groups[g].append(ax)
+def add_group_labels(fig, axes, tracks, label_artists=()):
+    """Draw group labels in figure space: a thin bracket spanning each run of
+    consecutive tracks that share a ``group``, with the group name to its left.
 
-    for gname, gaxes in groups.items():
-        pos_top = gaxes[0].get_position()
-        pos_bot = gaxes[-1].get_position()
-        y_top = pos_top.y0 + pos_top.height
-        y_bot = pos_bot.y0
-        y_mid = (y_top + y_bot) / 2
-        fig.text(left_x, y_mid, gname,
-                 ha="center", va="center", fontsize=FS("group"), fontweight="bold",
-                 rotation=90, transform=fig.transFigure)
+    The bracket sits left of the widest track label, so group and track labels
+    never overlap. The name is rotated 90 degrees when it fits the bracket's
+    height, otherwise drawn horizontally. Call after subplots_adjust()."""
+    runs, prev = [], None
+    for ax, t in zip(axes, tracks):
+        g = t.get("group", "").strip()
+        if g and g == prev:
+            runs[-1][1].append(ax)
+        elif g:
+            runs.append((g, [ax]))
+        prev = g
+    if not runs:
+        return
+    # Flush layout so ax.get_position() and text extents are final
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    to_fig = fig.transFigure.inverted()
+    fig_w, fig_h = fig.get_figwidth(), fig.get_figheight()
+    x_labels = AXES_LEFT
+    for a in label_artists:
+        if a.get_text():
+            x_labels = min(x_labels, a.get_window_extent(renderer).transformed(to_fig).x0)
+    gap = (3.0 / 72.0) / fig_w          # 3 pt between track labels, bracket and group name
+    arm = (2.0 / 72.0) / fig_w          # bracket arms
+    inset = (1.0 / 72.0) / fig_h        # keeps brackets of adjacent groups apart
+    x_br = x_labels - gap
+    fs = FS("group")
+    for gname, gaxes in runs:
+        y_top = gaxes[0].get_position().y1 - inset
+        y_bot = gaxes[-1].get_position().y0 + inset
+        fig.add_artist(Line2D([x_br + arm, x_br, x_br, x_br + arm], [y_top, y_top, y_bot, y_bot],
+                              transform=fig.transFigure, color="black", lw=LW("thin"),
+                              solid_joinstyle="miter"))
+        name_len = (_text_width_pt(gname, fs, _GROUP_FONT) / 72.0) / fig_h
+        vertical = name_len <= (y_top - y_bot)
+        txt = fig.text(x_br - gap, (y_top + y_bot) / 2, gname,
+                       ha="right", va="center", fontsize=fs, fontweight="bold",
+                       rotation=90 if vertical else 0, transform=fig.transFigure)
+        if txt.get_window_extent(renderer).transformed(to_fig).x0 < 0:
+            print(f"WARNING: group label '{gname}' does not fit left of the track labels "
+                  f"and is clipped; use a shorter label or a larger --width.", file=sys.stderr)
 
 
 # ── Main ─────────────────────────────────────────────────────────────────────
@@ -742,6 +803,7 @@ def main():
         "ticks":  draw_ticks,
         "dynseq": draw_dynseq,
     }
+    label_artists = []
     for ax, track in zip(axes[1:], tracks):
         ttype = track.get("type", "bigwig").lower()
         fn = dispatchers.get(ttype)
@@ -755,11 +817,11 @@ def main():
         # Individual track label — placed at visual center of track
         label = track.get("label", "")
         italic = track.get("italic_label", "false").lower() == "true"
-        ax.text(-0.02, 0.5, label,
-                transform=ax.transAxes,
-                fontsize=FS("label"), ha="right", va="center",
-                fontstyle="italic" if italic else "normal",
-                clip_on=False)
+        label_artists.append(ax.text(-0.02, 0.5, label,
+                                     transform=ax.transAxes,
+                                     fontsize=FS("label"), ha="right", va="center",
+                                     fontstyle="italic" if italic else "normal",
+                                     clip_on=False))
 
     # Highlight column across all tracks
     add_highlight(list(axes), start, end, glb.get("highlight", ""),
@@ -771,6 +833,9 @@ def main():
 
     plt.subplots_adjust(hspace=0.02, left=AXES_LEFT, right=AXES_RIGHT,
                         top=0.97, bottom=0.05)
+
+    # Group labels (bracket + name left of the track labels); needs final layout
+    add_group_labels(fig, list(axes[1:]), tracks, label_artists)
 
     # Trim excess top/bottom whitespace automatically, but lock the saved
     # width to exactly --width -- a plain bbox_inches="tight" would instead
